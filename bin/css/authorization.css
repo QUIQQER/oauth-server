@@ -232,6 +232,22 @@
     min-height: auto;
 }
 
+.quiqqer-oauth-authorization-registration {
+    color: var(--_text-muted);
+    margin: 1.25rem 0 0;
+    text-align: center;
+}
+
+.quiqqer-oauth-authorization-registration a {
+    color: var(--_text);
+    text-decoration: underline;
+}
+
+.quiqqer-oauth-authorization-registration a:focus-visible {
+    outline: 3px solid var(--_focus);
+    outline-offset: 3px;
+}
+
 .quiqqer-oauth-authorization-permissions {
     background: var(--_permission-background);
     border: 1px solid var(--_card-border);

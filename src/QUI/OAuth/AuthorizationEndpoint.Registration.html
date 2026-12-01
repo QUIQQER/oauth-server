@@ -1,0 +1,10 @@
+{template_event name="quiqqer::oauth-server::login::registration::before" Project=$Project}
+{if $registrationUrl !== ''}
+    {locale group="quiqqer/oauth-server" var="oauth.authorize.login.registration.prompt" assign=registrationPrompt}
+    {locale group="quiqqer/oauth-server" var="oauth.authorize.login.registration.link" assign=registrationLinkLabel}
+    <p class="quiqqer-oauth-authorization-registration">
+        {$registrationPrompt|escape:'html'}
+        <a href="{$registrationUrl|escape:'html'}">{$registrationLinkLabel|escape:'html'}</a>
+    </p>
+{/if}
+{template_event name="quiqqer::oauth-server::login::registration::after" Project=$Project}

@@ -4,6 +4,7 @@ namespace QUITest\QUI\OAuth\Integration;
 
 use GuzzleHttp\Psr7\ServerRequest;
 use OAuth2;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use QUI;
 use QUI\OAuth\Clients\Handler;
@@ -15,8 +16,11 @@ use QUI\OAuth\RestProvider;
 use QUI\OAuth\Server;
 use QUI\OAuth\Setup;
 use QUI\Permissions\Permission;
+use QUI\Projects\Project;
+use QUI\Projects\Site;
 use QUI\REST\Server as RestServer;
 use QUI\Security\CsrfToken;
+use QUI\Smarty\Collector;
 use QUITest\QUI\OAuth\Support\OAuthDatabaseTestCase;
 
 class AuthorizationFlowTest extends OAuthDatabaseTestCase
@@ -469,13 +473,23 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         ];
 
         Handler::setSessionUser(QUI::getUsers()->getNobody());
-        $Response = $RestServer->getSlim()->handle(
-            (new ServerRequest(
-                'GET',
-                self::TEST_BASE_HOST . '/api/oauth/authorize?'
-                . http_build_query($query)
-            ))->withQueryParams($query)
-        );
+        $headerListener = static function (QUI\Template $Template): void {
+            $Template->extendHeader('<meta name="oauth-test-header" content="enabled">');
+        };
+        QUI::getEvents()->addEvent('onQuiqqerOAuthLoginHeader', $headerListener);
+
+        try {
+            $Response = $RestServer->getSlim()->handle(
+                (new ServerRequest(
+                    'GET',
+                    self::TEST_BASE_HOST . '/api/oauth/authorize?'
+                    . http_build_query($query)
+                ))->withQueryParams($query)
+            );
+        } finally {
+            QUI::getEvents()->removeEvent('onQuiqqerOAuthLoginHeader', $headerListener);
+        }
+
         $body = (string)$Response->getBody();
         $contentSecurityPolicy = $Response->getHeaderLine(
             'Content-Security-Policy'
@@ -484,6 +498,10 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         self::assertSame(200, $Response->getStatusCode());
         self::assertStringContainsString(
             'id="quiqqer-oauth-login-control"',
+            $body
+        );
+        self::assertMatchesRegularExpression(
+            '~<head>.*<meta name="oauth-test-header" content="enabled">.*</head>~s',
             $body
         );
         self::assertStringContainsString(
@@ -506,6 +524,101 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
             "connect-src 'self'",
             $contentSecurityPolicy
         );
+    }
+
+    #[DataProvider('registrationPages')]
+    public function testLoginRegistrationLinkAndTemplateEvents(
+        bool $hasRegistrationPage,
+        bool $hasSignUpPage,
+        ?string $expectedUrl
+    ): void {
+        $ExpectedProject = $this->createStub(Project::class);
+        $ExpectedProject->method('getLang')->willReturn('de');
+        $RegistrationSite = $this->createStub(Site::class);
+        $RegistrationSite->method('getUrlRewritten')->willReturn('/registrieren?from=oauth&lang=de');
+        $SignUpSite = $this->createStub(Site::class);
+        $SignUpSite->method('getUrlRewritten')->willReturn('/anmelden-und-registrieren');
+        $ExpectedProject->method('getSites')->willReturnCallback(static function (array $params) use (
+            $hasRegistrationPage,
+            $hasSignUpPage,
+            $RegistrationSite,
+            $SignUpSite
+        ): array {
+            return match ($params['where']['type'] ?? null) {
+                'quiqqer/frontend-users:types/registration' => $hasRegistrationPage ? [$RegistrationSite] : [],
+                'quiqqer/frontend-users:types/registrationSignUp' => $hasSignUpPage ? [$SignUpSite] : [],
+                default => []
+            };
+        });
+
+        $RestServer = RestServer::getCurrentInstance();
+        $resource = Metadata::resource($RestServer);
+        $query = [
+            'response_type' => 'code',
+            'client_id' => $this->createAuthorizationClient($resource),
+            'redirect_uri' => self::REDIRECT_URI,
+            'scope' => '/quiqqer_oauth_test',
+            'state' => 'registration-link-state',
+            'code_challenge' => self::challenge(str_repeat('r', 64)),
+            'code_challenge_method' => 'S256',
+            'resource' => $resource
+        ];
+
+        $beforeEvent = 'onQuiqqer::oauth-server::login::registration::before';
+        $afterEvent = 'onQuiqqer::oauth-server::login::registration::after';
+        $beforeListener = static function (Collector $Collector, ?Project $Project) use ($ExpectedProject): void {
+            self::assertSame($ExpectedProject, $Project);
+            $Collector->append('<div id="registration-before"></div>');
+        };
+        $afterListener = static function (Collector $Collector, ?Project $Project) use ($ExpectedProject): void {
+            self::assertSame($ExpectedProject, $Project);
+            $Collector->append('<div id="registration-after"></div>');
+        };
+        $Events = QUI::getEvents();
+        $Rewrite = QUI::getRewrite();
+        $ProjectProperty = new \ReflectionProperty($Rewrite, 'project');
+        $previousProject = $ProjectProperty->getValue($Rewrite);
+        $ProjectProperty->setValue($Rewrite, $ExpectedProject);
+        $Events->addEvent($beforeEvent, $beforeListener);
+        $Events->addEvent($afterEvent, $afterListener);
+
+        try {
+            Handler::setSessionUser(QUI::getUsers()->getNobody());
+            $Request = (new ServerRequest('GET', '/api/oauth/authorize'))->withQueryParams($query);
+            $Response = $RestServer->getSlim()->handle($Request);
+        } finally {
+            $Events->removeEvent($beforeEvent, $beforeListener);
+            $Events->removeEvent($afterEvent, $afterListener);
+            $ProjectProperty->setValue($Rewrite, $previousProject);
+        }
+
+        self::assertSame(200, $Response->getStatusCode());
+        $body = (string)$Response->getBody();
+        $before = strpos($body, 'id="registration-before"');
+        $after = strpos($body, 'id="registration-after"');
+        self::assertNotFalse($before);
+        self::assertNotFalse($after);
+        self::assertLessThan($after, $before);
+
+        if ($expectedUrl === null) {
+            self::assertStringNotContainsString('class="quiqqer-oauth-authorization-registration"', $body);
+
+            return;
+        }
+
+        $link = strpos($body, 'href="' . $expectedUrl . '"');
+        self::assertNotFalse($link);
+        self::assertGreaterThan($before, $link);
+        self::assertLessThan($after, $link);
+    }
+
+    public static function registrationPages(): array
+    {
+        return [
+            'standalone page preferred' => [true, true, '/registrieren?from=oauth&amp;lang=de'],
+            'combined page fallback' => [false, true, '/anmelden-und-registrieren'],
+            'no registration page' => [false, false, null]
+        ];
     }
 
     public function testAdminCreatedPkceClientReachesLoginAndConsentForItsRegisteredResource(): void

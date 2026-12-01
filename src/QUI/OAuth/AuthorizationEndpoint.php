@@ -81,7 +81,7 @@ final class AuthorizationEndpoint
         $project = $this->getProjectIdentity($Request);
         $returnUri = (string)$Request->getUri();
         $title = $Locale->get('quiqqer/oauth-server', 'oauth.authorize.login.title');
-        $body = $this->renderDocumentStart($title . ' – ' . $project['name'])
+        $body = $this->renderDocumentStart($title . ' – ' . $project['name'], head: $this->renderLoginHeader())
             . '<body class="quiqqer-oauth-authorization">'
             . '<main class="quiqqer-oauth-authorization-main">'
             . '<article class="quiqqer-oauth-authorization-card" aria-labelledby="oauth-login-title">'
@@ -93,11 +93,82 @@ final class AuthorizationEndpoint
             . self::escape($Locale->get('quiqqer/oauth-server', 'oauth.authorize.login.description'))
             . '</p><div class="quiqqer-oauth-authorization-login" '
             . 'id="quiqqer-oauth-login-control" aria-live="polite"></div>'
+            . $this->renderLoginRegistration()
             . '</section></article></main>'
             . $this->renderLoginScripts($returnUri)
             . '</body></html>';
 
         return $this->htmlResponse(200, $body, true);
+    }
+
+    private function renderLoginHeader(): string
+    {
+        $Template = new QUI\Template();
+
+        try {
+            QUI::getEvents()->fireEvent('quiqqerOAuthLoginHeader', [$Template]);
+        } catch (\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+        }
+
+        return implode('', $Template->getExtendHeader());
+    }
+
+    private function renderLoginRegistration(): string
+    {
+        $Project = null;
+        $registrationUrl = '';
+
+        try {
+            $Project = QUI::getRewrite()->getProject();
+
+            if ($Project !== null) {
+                $registrationUrl = $this->getRegistrationUrl($Project);
+            }
+        } catch (QUI\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+        }
+
+        try {
+            return QUI::getTemplateManager()->fetchTemplate(
+                __DIR__ . '/AuthorizationEndpoint.Registration.html',
+                [
+                    'Project' => $Project,
+                    'registrationUrl' => $registrationUrl
+                ]
+            );
+        } catch (\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+
+            return '';
+        }
+    }
+
+    private function getRegistrationUrl(QUI\Projects\Project $Project): string
+    {
+        $registrationTypes = [
+            'quiqqer/frontend-users:types/registration',
+            'quiqqer/frontend-users:types/registrationSignUp'
+        ];
+
+        foreach ($registrationTypes as $type) {
+            $sites = $Project->getSites([
+                'where' => [
+                    'type' => $type
+                ],
+                'limit' => 1
+            ]);
+
+            if (is_array($sites) && $sites !== []) {
+                $Site = reset($sites);
+
+                if ($Site instanceof QUI\Interfaces\Projects\Site) {
+                    return $Site->getUrlRewritten();
+                }
+            }
+        }
+
+        return '';
     }
 
     private function renderConsent(
@@ -394,7 +465,7 @@ final class AuthorizationEndpoint
             . '"' . $attributes . '></script>';
     }
 
-    private function renderDocumentStart(string $title, ?string $callback = null): string
+    private function renderDocumentStart(string $title, ?string $callback = null, string $head = ''): string
     {
         $refresh = $callback === null
             ? ''
@@ -409,7 +480,7 @@ final class AuthorizationEndpoint
             . self::escape(URL_OPT_DIR . 'quiqqer/core/bin/css/variables.css')
             . '"><link rel="stylesheet" href="'
             . self::escape(URL_OPT_DIR . 'quiqqer/oauth-server/bin/css/authorization.css')
-            . '"></head>';
+            . '">' . $head . '</head>';
     }
 
     /**
