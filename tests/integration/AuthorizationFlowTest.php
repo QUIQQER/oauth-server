@@ -474,13 +474,23 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         ];
 
         Handler::setSessionUser(QUI::getUsers()->getNobody());
-        $Response = $RestServer->getSlim()->handle(
-            (new ServerRequest(
-                'GET',
-                self::TEST_BASE_HOST . '/api/oauth/authorize?'
-                . http_build_query($query)
-            ))->withQueryParams($query)
-        );
+        $headerListener = static function (QUI\Template $Template): void {
+            $Template->extendHeader('<meta name="oauth-test-header" content="enabled">');
+        };
+        QUI::getEvents()->addEvent('onQuiqqerOAuthLoginHeader', $headerListener);
+
+        try {
+            $Response = $RestServer->getSlim()->handle(
+                (new ServerRequest(
+                    'GET',
+                    self::TEST_BASE_HOST . '/api/oauth/authorize?'
+                    . http_build_query($query)
+                ))->withQueryParams($query)
+            );
+        } finally {
+            QUI::getEvents()->removeEvent('onQuiqqerOAuthLoginHeader', $headerListener);
+        }
+
         $body = (string)$Response->getBody();
         $contentSecurityPolicy = $Response->getHeaderLine(
             'Content-Security-Policy'
@@ -489,6 +499,10 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         self::assertSame(200, $Response->getStatusCode());
         self::assertStringContainsString(
             'id="quiqqer-oauth-login-control"',
+            $body
+        );
+        self::assertMatchesRegularExpression(
+            '~<head>.*<meta name="oauth-test-header" content="enabled">.*</head>~s',
             $body
         );
         self::assertStringContainsString(

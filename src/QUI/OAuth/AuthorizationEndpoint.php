@@ -82,7 +82,7 @@ final class AuthorizationEndpoint
         $project = $this->getProjectIdentity($Request);
         $returnUri = (string)$Request->getUri();
         $title = $Locale->get('quiqqer/oauth-server', 'oauth.authorize.login.title');
-        $body = $this->renderDocumentStart($title . ' – ' . $project['name'])
+        $body = $this->renderDocumentStart($title . ' – ' . $project['name'], head: $this->renderLoginHeader())
             . '<body class="quiqqer-oauth-authorization">'
             . '<main class="quiqqer-oauth-authorization-main">'
             . '<article class="quiqqer-oauth-authorization-card" aria-labelledby="oauth-login-title">'
@@ -100,6 +100,19 @@ final class AuthorizationEndpoint
             . '</body></html>';
 
         return $this->htmlResponse(200, $body, true);
+    }
+
+    private function renderLoginHeader(): string
+    {
+        $Template = new QUI\Template();
+
+        try {
+            QUI::getEvents()->fireEvent('quiqqerOAuthLoginHeader', [$Template]);
+        } catch (\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+        }
+
+        return implode('', $Template->getExtendHeader());
     }
 
     private function renderLoginRegistration(): string
@@ -432,7 +445,7 @@ final class AuthorizationEndpoint
             . '"' . $attributes . '></script>';
     }
 
-    private function renderDocumentStart(string $title, ?string $callback = null): string
+    private function renderDocumentStart(string $title, ?string $callback = null, string $head = ''): string
     {
         $refresh = $callback === null
             ? ''
@@ -447,7 +460,7 @@ final class AuthorizationEndpoint
             . self::escape(URL_OPT_DIR . 'quiqqer/core/bin/css/variables.css')
             . '"><link rel="stylesheet" href="'
             . self::escape(URL_OPT_DIR . 'quiqqer/oauth-server/bin/css/authorization.css')
-            . '"></head>';
+            . '">' . $head . '</head>';
     }
 
     /**
