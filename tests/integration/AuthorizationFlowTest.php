@@ -21,6 +21,7 @@ use QUI\Projects\Site;
 use QUI\REST\Server as RestServer;
 use QUI\Security\CsrfToken;
 use QUI\Smarty\Collector;
+use QUI\Users\Auth\Handler as AuthHandler;
 use QUITest\QUI\OAuth\Support\OAuthDatabaseTestCase;
 
 class AuthorizationFlowTest extends OAuthDatabaseTestCase
@@ -536,6 +537,63 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         self::assertStringContainsString(
             "connect-src 'self'",
             $contentSecurityPolicy
+        );
+    }
+
+    public function testAuthorizationAddsAuthenticatorCspSourcesOnlyToTheLoginPage(): void
+    {
+        $RestServer = RestServer::getCurrentInstance();
+        $resource = Metadata::resource($RestServer);
+        $Request = (new ServerRequest('GET', self::TEST_BASE_HOST . '/api/oauth/authorize'))->withQueryParams([
+            'response_type' => 'code',
+            'client_id' => $this->createAuthorizationClient($resource),
+            'redirect_uri' => self::REDIRECT_URI,
+            'scope' => '/quiqqer_oauth_test',
+            'state' => 'login-csp-state',
+            'code_challenge' => self::challenge(str_repeat('s', 64)),
+            'code_challenge_method' => 'S256',
+            'resource' => $resource
+        ]);
+        $AuthHandler = $this->createMock(AuthHandler::class);
+        $AuthHandler->expects(self::once())
+            ->method('getFrontendLoginContentSecurityPolicySources')
+            ->willReturn([
+                'script-src' => ['https://login.example.test/sdk.js', 'https://factor.example.test/sdk.js'],
+                'frame-src' => ['https://login.example.test/frame/'],
+                'img-src' => ['https://login.example.test/img/']
+            ]);
+
+        $HandlerProperty = new \ReflectionProperty(AuthHandler::class, 'Instance');
+        $previousHandler = $HandlerProperty->getValue();
+        $HandlerProperty->setValue(null, $AuthHandler);
+
+        try {
+            Handler::setSessionUser(QUI::getUsers()->getNobody());
+            $LoginResponse = $RestServer->getSlim()->handle($Request);
+            Handler::setSessionUser(QUI::getUsers()->getSystemUser());
+            $ConsentResponse = $RestServer->getSlim()->handle($Request);
+        } finally {
+            $HandlerProperty->setValue(null, $previousHandler);
+        }
+
+        self::assertSame(200, $LoginResponse->getStatusCode());
+        self::assertSame(200, $ConsentResponse->getStatusCode());
+        self::assertSame([
+            "default-src 'none'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+            "img-src 'self' data: https://login.example.test/img/",
+            "style-src 'self' 'unsafe-inline'",
+            "script-src 'self' https://login.example.test/sdk.js https://factor.example.test/sdk.js",
+            "connect-src 'self'",
+            "font-src 'self' data:",
+            'frame-src https://login.example.test/frame/'
+        ], explode('; ', $LoginResponse->getHeaderLine('Content-Security-Policy')));
+        self::assertSame(
+            "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; "
+                . "img-src 'self' data:; style-src 'self'",
+            $ConsentResponse->getHeaderLine('Content-Security-Policy')
         );
     }
 
