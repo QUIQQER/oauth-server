@@ -202,7 +202,8 @@
     outline-offset: 1px;
 }
 
-.quiqqer-oauth-authorization-login .btn {
+.quiqqer-oauth-authorization-login .btn,
+.quiqqer-oauth-authorization-login .quiqqer-frontend-social-button {
     align-items: center;
     border: 1px solid transparent;
     border-radius: var(--_control-radius);
@@ -213,6 +214,19 @@
     justify-content: center;
     min-height: 3rem;
     padding: 0.75rem 1.25rem;
+}
+
+.quiqqer-oauth-authorization-login .quiqqer-frontend-social-button {
+    gap: 0.65em;
+}
+
+.quiqqer-oauth-authorization-login .quiqqer-frontend-social-button:disabled {
+    cursor: default;
+}
+
+.quiqqer-oauth-authorization-login .quiqqer-frontend-social-button:focus-visible {
+    outline: 3px solid var(--_focus);
+    outline-offset: 3px;
 }
 
 .quiqqer-oauth-authorization-login .btn-primary,

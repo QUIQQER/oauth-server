@@ -14,11 +14,15 @@
         return;
     }
 
+    const locale = JSON.parse(settings.locale || '{}');
+    const localeModules = locale.modules || ['locale/quiqqer/core/' + settings.language];
+
     window.URL_DIR = settings.urlDir;
     window.URL_BIN_DIR = settings.urlBinDir;
     window.URL_OPT_DIR = settings.urlOptDir;
     window.URL_SYS_DIR = settings.urlSysDir;
     window.QUIQQER_FRONTEND = 1;
+    window.QUIQQER_LOCALE_CONTEXTS = locale.manifest;
     window.QUIQQER = {
         ajax: settings.urlDir + 'ajax.php'
     };
@@ -50,6 +54,15 @@
         },
         waitSeconds: 0,
         catchError: true,
+        urlArgs: function (moduleId, url) {
+            const version = locale.manifest?.version;
+
+            if (!version || !moduleId.startsWith('locale/')) {
+                return '';
+            }
+
+            return (url.includes('?') ? '&' : '?') + 'locale=' + encodeURIComponent(version);
+        },
         map: {
             '*': {
                 css: settings.urlOptDir + 'bin/qui/qui/lib/css.js'
@@ -61,7 +74,7 @@
         'qui/QUI',
         'Locale',
         'controls/users/Login',
-        'locale/quiqqer/core/' + settings.language
+        ...localeModules
     ], function (QUI, Locale, Login) {
         Locale.setCurrent(settings.language);
         QUI.setAttributes({
