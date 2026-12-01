@@ -5,7 +5,6 @@ namespace QUI\OAuth;
 use OAuth2;
 use Psr\Http\Message\ServerRequestInterface;
 use QUI;
-use QUI\FrontendUsers\Handler as FrontendUsersHandler;
 use QUI\OAuth\Clients\Handler;
 use QUI\OAuth\Consent\Context;
 use QUI\OAuth\Consent\Presentation;
@@ -123,14 +122,8 @@ final class AuthorizationEndpoint
         try {
             $Project = QUI::getRewrite()->getProject();
 
-            if ($Project !== null && class_exists(FrontendUsersHandler::class)) {
-                $FrontendUsers = FrontendUsersHandler::getInstance();
-                $RegistrationSite = $FrontendUsers->getRegistrationSite($Project)
-                    ?: $FrontendUsers->getRegistrationSignUpSite($Project);
-
-                if ($RegistrationSite instanceof QUI\Projects\Site) {
-                    $registrationUrl = $RegistrationSite->getUrlRewritten();
-                }
+            if ($Project !== null) {
+                $registrationUrl = $this->getRegistrationUrl($Project);
             }
         } catch (QUI\Exception $Exception) {
             QUI\System\Log::writeException($Exception);
@@ -149,6 +142,33 @@ final class AuthorizationEndpoint
 
             return '';
         }
+    }
+
+    private function getRegistrationUrl(QUI\Projects\Project $Project): string
+    {
+        $registrationTypes = [
+            'quiqqer/frontend-users:types/registration',
+            'quiqqer/frontend-users:types/registrationSignUp'
+        ];
+
+        foreach ($registrationTypes as $type) {
+            $sites = $Project->getSites([
+                'where' => [
+                    'type' => $type
+                ],
+                'limit' => 1
+            ]);
+
+            if (is_array($sites) && $sites !== []) {
+                $Site = reset($sites);
+
+                if ($Site instanceof QUI\Interfaces\Projects\Site) {
+                    return $Site->getUrlRewritten();
+                }
+            }
+        }
+
+        return '';
     }
 
     private function renderConsent(

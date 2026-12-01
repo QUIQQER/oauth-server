@@ -7,7 +7,6 @@ use OAuth2;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use QUI;
-use QUI\FrontendUsers\Handler as FrontendUsersHandler;
 use QUI\OAuth\Clients\Handler;
 use QUI\OAuth\Consent\Context;
 use QUI\OAuth\Consent\Presentation;
@@ -546,8 +545,8 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
             $SignUpSite
         ): array {
             return match ($params['where']['type'] ?? null) {
-                FrontendUsersHandler::SITE_TYPE_REGISTRATION => $hasRegistrationPage ? [$RegistrationSite] : [],
-                FrontendUsersHandler::SITE_TYPE_REGISTRATION_SIGNUP => $hasSignUpPage ? [$SignUpSite] : [],
+                'quiqqer/frontend-users:types/registration' => $hasRegistrationPage ? [$RegistrationSite] : [],
+                'quiqqer/frontend-users:types/registrationSignUp' => $hasSignUpPage ? [$SignUpSite] : [],
                 default => []
             };
         });
