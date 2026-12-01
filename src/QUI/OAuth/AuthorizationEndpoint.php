@@ -9,6 +9,7 @@ use QUI\OAuth\Clients\Handler;
 use QUI\OAuth\Consent\Context;
 use QUI\OAuth\Consent\Presentation;
 use QUI\REST\Response;
+use QUI\Users\Auth\Handler as AuthHandler;
 
 final class AuthorizationEndpoint
 {
@@ -392,14 +393,6 @@ final class AuthorizationEndpoint
     ): Response {
         $Response = new Response($status);
         $Response->getBody()->write($body);
-        $contentSecurityPolicy = "default-src 'none'; base-uri 'none'; "
-            . "form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; "
-            . "style-src 'self'";
-
-        if ($loginControl) {
-            $contentSecurityPolicy .= " 'unsafe-inline'; script-src 'self'; "
-                . "connect-src 'self'; font-src 'self' data:";
-        }
 
         return $Response
             ->withHeader('Content-Type', 'text/html; charset=utf-8')
@@ -407,8 +400,39 @@ final class AuthorizationEndpoint
             ->withHeader('Pragma', 'no-cache')
             ->withHeader(
                 'Content-Security-Policy',
-                $contentSecurityPolicy
+                $this->getContentSecurityPolicy($loginControl)
             );
+    }
+
+    private function getContentSecurityPolicy(bool $loginControl): string
+    {
+        $directives = [
+            'default-src' => ["'none'"],
+            'base-uri' => ["'none'"],
+            'form-action' => ["'self'"],
+            'frame-ancestors' => ["'none'"],
+            'img-src' => ["'self'", 'data:'],
+            'style-src' => ["'self'"]
+        ];
+
+        if ($loginControl) {
+            $directives['style-src'][] = "'unsafe-inline'";
+            $directives['script-src'] = ["'self'"];
+            $directives['connect-src'] = ["'self'"];
+            $directives['font-src'] = ["'self'", 'data:'];
+
+            foreach (AuthHandler::getInstance()->getFrontendLoginContentSecurityPolicySources() as $name => $sources) {
+                $directives[$name] = array_merge($directives[$name] ?? [], $sources);
+            }
+        }
+
+        $serializedDirectives = [];
+
+        foreach ($directives as $name => $sources) {
+            $serializedDirectives[] = $name . ' ' . implode(' ', $sources);
+        }
+
+        return implode('; ', $serializedDirectives);
     }
 
     private function getAuthorizationRetryUri(
