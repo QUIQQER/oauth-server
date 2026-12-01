@@ -19,6 +19,9 @@
     window.URL_OPT_DIR = settings.urlOptDir;
     window.URL_SYS_DIR = settings.urlSysDir;
     window.QUIQQER_FRONTEND = 1;
+    window.QUIQQER = {
+        ajax: settings.urlDir + 'ajax.php'
+    };
     window.QUIQQER_CONFIG = {
         globals: {
             no_ajax_bundler: 1

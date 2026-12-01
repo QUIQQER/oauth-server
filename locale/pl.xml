@@ -223,6 +223,12 @@
         <locale name="oauth.authorize.login.description">
 <pl><![CDATA[Zaloguj się, a następnie kontynuuj tę autoryzację.]]></pl>
         </locale>
+        <locale name="oauth.authorize.login.registration.prompt">
+<pl><![CDATA[Nie masz jeszcze konta?]]></pl>
+        </locale>
+        <locale name="oauth.authorize.login.registration.link">
+<pl><![CDATA[Zarejestruj się!]]></pl>
+        </locale>
         <locale name="oauth.authorize.consent.title">
 <pl><![CDATA[Zezwól na dostęp]]></pl>
         </locale>
