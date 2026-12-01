@@ -516,6 +516,19 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
             'state=login-control-state',
             $body
         );
+        self::assertSame(1, preg_match('~data-language="([^"]+)" data-locale="([^"]+)"~', $body, $localeData));
+        $language = $localeData[1];
+        $locale = json_decode(htmlspecialchars_decode($localeData[2]), true, flags: JSON_THROW_ON_ERROR);
+        self::assertNotEmpty($locale['modules']);
+
+        if (in_array('frontend', $locale['manifest']['contexts'] ?? [], true)) {
+            $frontendFiles = QUI\Translator::getJSContextTranslationFiles($language, 'frontend', $locale['manifest']);
+
+            foreach (array_keys($frontendFiles) as $prefix) {
+                self::assertContains($prefix . '/' . $language, $locale['modules']);
+            }
+        }
+
         self::assertStringContainsString(
             "script-src 'self'",
             $contentSecurityPolicy

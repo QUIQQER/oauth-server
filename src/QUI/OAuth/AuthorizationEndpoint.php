@@ -111,6 +111,16 @@ final class AuthorizationEndpoint
             QUI\System\Log::writeException($Exception);
         }
 
+        try {
+            $iconStylesheets = QUI\Icons\Handler::getInstance()?->getCSSFiles() ?? [];
+
+            foreach ($iconStylesheets as $stylesheet) {
+                $Template->extendHeaderWithCSSFile(self::escape($stylesheet));
+            }
+        } catch (\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+        }
+
         return implode('', $Template->getExtendHeader());
     }
 
@@ -431,9 +441,11 @@ final class AuthorizationEndpoint
 
     private function renderLoginScripts(string $returnUri): string
     {
+        $language = QUI::getLocale()->getCurrent();
         $scriptAttributes = [
             'data-return-uri' => $returnUri,
-            'data-language' => QUI::getLocale()->getCurrent(),
+            'data-language' => $language,
+            'data-locale' => $this->getLoginLocaleConfiguration($language),
             'data-url-dir' => URL_DIR,
             'data-url-bin-dir' => URL_BIN_DIR,
             'data-url-opt-dir' => URL_OPT_DIR,
@@ -463,6 +475,39 @@ final class AuthorizationEndpoint
                 . 'quiqqer/oauth-server/bin/js/authorization-login.js'
             )
             . '"' . $attributes . '></script>';
+    }
+
+    private function getLoginLocaleConfiguration(string $language): string
+    {
+        $manifest = [];
+        $files = [];
+
+        try {
+            // Older supported installations publish legacy language files only.
+            if ((new \ReflectionClass(QUI\Translator::class))->hasMethod('getJSContextManifest')) {
+                $manifest = QUI\Translator::getJSContextManifest();
+
+                if (in_array('frontend', $manifest['contexts'], true)) {
+                    $files = QUI\Translator::getJSContextTranslationFiles($language, 'frontend', $manifest);
+                }
+            }
+
+            if ($files === []) {
+                $files = QUI\Translator::getJSTranslationFiles($language);
+            }
+        } catch (\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+        }
+
+        $modules = array_map(
+            static fn (string $prefix): string => $prefix . '/' . $language,
+            $files === [] ? ['locale/quiqqer/core'] : array_keys($files)
+        );
+
+        return json_encode([
+            'manifest' => $manifest,
+            'modules' => $modules
+        ], JSON_THROW_ON_ERROR);
     }
 
     private function renderDocumentStart(string $title, ?string $callback = null, string $head = ''): string
