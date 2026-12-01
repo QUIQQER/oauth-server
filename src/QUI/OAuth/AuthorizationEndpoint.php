@@ -5,6 +5,7 @@ namespace QUI\OAuth;
 use OAuth2;
 use Psr\Http\Message\ServerRequestInterface;
 use QUI;
+use QUI\FrontendUsers\Handler as FrontendUsersHandler;
 use QUI\OAuth\Clients\Handler;
 use QUI\OAuth\Consent\Context;
 use QUI\OAuth\Consent\Presentation;
@@ -93,11 +94,48 @@ final class AuthorizationEndpoint
             . self::escape($Locale->get('quiqqer/oauth-server', 'oauth.authorize.login.description'))
             . '</p><div class="quiqqer-oauth-authorization-login" '
             . 'id="quiqqer-oauth-login-control" aria-live="polite"></div>'
+            . $this->renderLoginRegistration()
             . '</section></article></main>'
             . $this->renderLoginScripts($returnUri)
             . '</body></html>';
 
         return $this->htmlResponse(200, $body, true);
+    }
+
+    private function renderLoginRegistration(): string
+    {
+        $Project = null;
+        $registrationUrl = '';
+
+        try {
+            $Project = QUI::getRewrite()->getProject();
+
+            if ($Project !== null && class_exists(FrontendUsersHandler::class)) {
+                $FrontendUsers = FrontendUsersHandler::getInstance();
+                $RegistrationSite = $FrontendUsers->getRegistrationSite($Project)
+                    ?: $FrontendUsers->getRegistrationSignUpSite($Project);
+
+                if ($RegistrationSite instanceof QUI\Projects\Site) {
+                    $registrationUrl = $RegistrationSite->getUrlRewritten();
+                }
+            }
+        } catch (QUI\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+        }
+
+        try {
+            return QUI::getTemplateManager()->fetchTemplate(
+                __DIR__ . '/AuthorizationEndpoint.Registration.html',
+                [
+                    'Project' => $Project,
+                    'registrationUrl' => $registrationUrl
+                ]
+            );
+        } catch (\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+
+            return '';
+        }
     }
 
     private function renderConsent(
