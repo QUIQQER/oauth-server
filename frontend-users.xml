@@ -5,6 +5,7 @@
                 <category name="user">
                     <settings control="\QUI\OAuth\FrontendUsers\Profile\Tokens"
                               name="oauthTokens"
+                              accountshortcut="optional"
                               icon="fa fa-key"
                               showinprofile="1"
                               showinprofilebar="0"
