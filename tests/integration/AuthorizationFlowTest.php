@@ -954,22 +954,26 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         );
     }
 
-    public function testConsentDenialRedirectsBackToClient(): void
-    {
+    #[DataProvider('consentCallbacks')]
+    public function testConsentReturnsToRegisteredClient(
+        string $redirectUri,
+        bool $publicClient,
+        string $decision
+    ): void {
         $RestServer = RestServer::getCurrentInstance();
         $resource = Metadata::resource($RestServer);
-        $redirectUri = 'http://127.0.0.1:43123/callback/codex';
         $clientId = $this->createAuthorizationClient(
             $resource,
             null,
-            $redirectUri
+            $redirectUri,
+            $publicClient
         );
         $query = [
             'response_type' => 'code',
             'client_id' => $clientId,
             'redirect_uri' => $redirectUri,
             'scope' => '/quiqqer_oauth_test',
-            'state' => 'denied-consent-state',
+            'state' => 'consent-state',
             'code_challenge' => self::challenge(str_repeat('d', 64)),
             'code_challenge_method' => 'S256',
             'resource' => $resource
@@ -990,15 +994,29 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         $postResponse = $RestServer->getSlim()->handle(
             (new ServerRequest('POST', '/api/oauth/authorize'))->withParsedBody($query + [
                 '_oauth_consent_token' => $matches[1],
-                'decision' => 'deny'
+                'decision' => $decision
             ])
         );
 
         $callback = self::getContinuationUrl($postResponse);
         self::assertStringStartsWith($redirectUri . '?', $callback);
         parse_str((string)parse_url($callback, PHP_URL_QUERY), $redirectQuery);
-        self::assertSame('access_denied', $redirectQuery['error'] ?? null);
-        self::assertSame('denied-consent-state', $redirectQuery['state'] ?? null);
+        self::assertSame('consent-state', $redirectQuery['state'] ?? null);
+
+        if ($decision === 'approve') {
+            self::assertNotEmpty($redirectQuery['code']);
+        } else {
+            self::assertSame('access_denied', $redirectQuery['error'] ?? null);
+        }
+    }
+
+    public static function consentCallbacks(): array
+    {
+        return [
+            'IPv4 loopback denial' => ['http://127.0.0.1:43123/callback/codex', false, 'deny'],
+            'native app approval' => ['com.pcsg.ibantest:/oauth', true, 'approve'],
+            'native app denial' => ['com.pcsg.ibantest:/oauth', true, 'deny']
+        ];
     }
 
     public function testConsentPresentationCanBeExtendedByModules(): void
@@ -1144,7 +1162,8 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
     private function createAuthorizationClient(
         string $resource,
         ?string $name = null,
-        string $redirectUri = self::REDIRECT_URI
+        string $redirectUri = self::REDIRECT_URI,
+        bool $publicClient = false
     ): string {
         return Handler::createAuthorizationClient(
             QUI::getUsers()->getSystemUser(),
@@ -1158,7 +1177,8 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
             ],
             $name ?? self::TEST_PREFIX . bin2hex(random_bytes(6)),
             [$redirectUri],
-            [$resource]
+            [$resource],
+            $publicClient
         );
     }
 

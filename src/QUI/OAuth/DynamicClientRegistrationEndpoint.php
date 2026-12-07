@@ -38,7 +38,6 @@ final class DynamicClientRegistrationEndpoint
 
         try {
             $metadata = self::parseMetadata($Request);
-            $redirectUris = self::getRedirectUris($metadata);
             $grantTypes = self::getStringList(
                 $metadata,
                 'grant_types',
@@ -62,6 +61,9 @@ final class DynamicClientRegistrationEndpoint
                 $applicationType
             );
 
+            $nativeClient = $applicationType === 'native';
+            $redirectUris = self::getRedirectUris($metadata, $nativeClient);
+
             $scopeSettings = [];
 
             foreach ($scopes as $scope) {
@@ -78,7 +80,8 @@ final class DynamicClientRegistrationEndpoint
                 $scopeSettings,
                 $clientName,
                 $redirectUris,
-                $grantTypes
+                $grantTypes,
+                $nativeClient
             );
         } catch (DynamicClientRegistrationException $Exception) {
             return self::jsonResponse(
@@ -186,7 +189,7 @@ final class DynamicClientRegistrationEndpoint
      * @param array<string, mixed> $metadata
      * @return list<string>
      */
-    private static function getRedirectUris(array $metadata): array
+    private static function getRedirectUris(array $metadata, bool $nativeClient): array
     {
         $redirectUris = $metadata['redirect_uris'] ?? null;
 
@@ -204,7 +207,8 @@ final class DynamicClientRegistrationEndpoint
 
         try {
             $redirectUris = ClientConfiguration::validateRedirectUris(
-                $redirectUris
+                $redirectUris,
+                $nativeClient
             );
         } catch (\InvalidArgumentException $Exception) {
             throw new DynamicClientRegistrationException(

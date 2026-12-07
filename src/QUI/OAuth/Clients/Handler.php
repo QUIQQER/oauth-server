@@ -132,7 +132,7 @@ class Handler
         array $resources,
         bool $publicClient = false
     ): string {
-        $configuration = self::getAuthorizationUriConfiguration($redirectUris, $resources);
+        $configuration = self::getAuthorizationUriConfiguration($redirectUris, $resources, $publicClient);
 
         return QUI::getDataBaseConnection()->transactional(
             static function (Connection $Connection) use (
@@ -162,13 +162,16 @@ class Handler
     /**
      * @return array{redirect_uri: string, allowed_resources: string}
      */
-    private static function getAuthorizationUriConfiguration(mixed $redirectUris, mixed $resources): array
-    {
+    private static function getAuthorizationUriConfiguration(
+        mixed $redirectUris,
+        mixed $resources,
+        bool $publicClient
+    ): array {
         if (!is_array($redirectUris) || !is_array($resources)) {
             throw new \InvalidArgumentException('Redirect URIs and allowed resources must be lists.');
         }
 
-        $redirectUris = ClientConfiguration::validateRedirectUris($redirectUris);
+        $redirectUris = ClientConfiguration::validateRedirectUris($redirectUris, $publicClient);
         $resources = ClientConfiguration::validateResources($resources);
 
         if ($redirectUris === [] || $resources === []) {
@@ -213,10 +216,12 @@ class Handler
         array $scopeSettings,
         string $name,
         array $redirectUris,
-        array $grantTypes
+        array $grantTypes,
+        bool $nativeClient = false
     ): string {
         $redirectUris = QUI\OAuth\ClientConfiguration::validateRedirectUris(
-            $redirectUris
+            $redirectUris,
+            $nativeClient
         );
 
         if (
@@ -474,7 +479,8 @@ class Handler
 
             $update = self::getAuthorizationUriConfiguration(
                 $authorization['redirectUris'] ?? null,
-                $authorization['resources'] ?? null
+                $authorization['resources'] ?? null,
+                ($previousClientData['token_endpoint_auth_method'] ?? null) === 'none'
             );
         }
 

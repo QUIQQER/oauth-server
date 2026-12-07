@@ -4,6 +4,7 @@ namespace QUITest\QUI\OAuth\Integration;
 
 use GuzzleHttp\Psr7\ServerRequest;
 use OAuth2;
+use PHPUnit\Framework\Attributes\DataProvider;
 use QUI;
 use QUI\OAuth\ClientConfiguration;
 use QUI\OAuth\Clients\Handler;
@@ -78,7 +79,8 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
         parent::tearDown();
     }
 
-    public function testCodexCanRegisterAuthorizeAndRefreshAsPublicClient(): void
+    #[DataProvider('publicClientRedirects')]
+    public function testPublicClientCanRegisterAuthorizeAndRefresh(string $redirectUri, string $querySeparator): void
     {
         $metadata = Metadata::authorizationServer(
             RestServer::getCurrentInstance()
@@ -88,7 +90,7 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
             $metadata['registration_endpoint'] ?? null
         );
 
-        $registration = $this->registerClient();
+        $registration = $this->registerClient(['redirect_uris' => [$redirectUri]]);
         self::assertSame(201, $registration->getStatusCode());
         self::assertSame('no-store', $registration->getHeaderLine('Cache-Control'));
 
@@ -98,7 +100,7 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
         self::assertArrayNotHasKey('client_secret', $registered);
         self::assertSame('none', $registered['token_endpoint_auth_method']);
         self::assertSame(
-            [self::REDIRECT_URI],
+            [$redirectUri],
             $registered['redirect_uris']
         );
         self::assertSame(self::SCOPE, $registered['scope']);
@@ -120,12 +122,21 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
         $resource = self::BASE_HOST . '/mcp';
         $verifier = str_repeat('d', 64);
         $OAuthServer = Server::getInstance()->getOAuth2Server();
+        $mismatch = new OAuth2\Response();
+        self::assertFalse($OAuthServer->validateAuthorizeRequest(
+            $this->authorizationRequest($clientId, $resource, self::challenge($verifier), $redirectUri . 'different'),
+            $mismatch
+        ));
+        self::assertSame('redirect_uri_mismatch', $mismatch->getParameter('error'));
+        self::assertNull($mismatch->getHttpHeader('Location'));
+
         $authorizationResponse = new OAuth2\Response();
         $OAuthServer->handleAuthorizeRequest(
             $this->authorizationRequest(
                 $clientId,
                 $resource,
-                self::challenge($verifier)
+                self::challenge($verifier),
+                $redirectUri
             ),
             $authorizationResponse,
             true,
@@ -134,6 +145,7 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
 
         self::assertSame(302, $authorizationResponse->getStatusCode());
         $location = (string)$authorizationResponse->getHttpHeader('Location');
+        self::assertStringStartsWith($redirectUri . $querySeparator, $location);
         parse_str((string)parse_url($location, PHP_URL_QUERY), $query);
         self::assertNotEmpty($query['code']);
 
@@ -147,7 +159,7 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
                 'grant_type' => 'authorization_code',
                 'client_id' => $clientId,
                 'code' => (string)$query['code'],
-                'redirect_uri' => self::REDIRECT_URI,
+                'redirect_uri' => $redirectUri,
                 'code_verifier' => $verifier,
                 'resource' => $resource
             ])
@@ -233,6 +245,14 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
         self::assertSame(400, $revokedRefreshResponse->getStatusCode());
         self::assertIsArray($revokedRefresh);
         self::assertSame('invalid_grant', $revokedRefresh['error'] ?? null);
+    }
+
+    public static function publicClientRedirects(): array
+    {
+        return [
+            'IPv4 loopback' => [self::REDIRECT_URI, '?'],
+            'native app callback with query' => ['com.pcsg.ibantest:/oauth?source=app', '&']
+        ];
     }
 
     public function testDynamicClientIsBoundToOneSameOriginResource(): void
@@ -421,6 +441,22 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
             ['redirect_uris' => ['https://client.example.test/callback#token']],
             'invalid_redirect_uri'
         ];
+        yield 'private redirect on web client' => [
+            ['application_type' => 'web', 'redirect_uris' => ['com.pcsg.ibantest:/oauth']],
+            'invalid_redirect_uri'
+        ];
+        yield 'private redirect with authority' => [
+            ['redirect_uris' => ['com.pcsg.ibantest://oauth/path']],
+            'invalid_redirect_uri'
+        ];
+        yield 'private redirect without reverse-domain scheme' => [
+            ['redirect_uris' => ['ibantest:/oauth']],
+            'invalid_redirect_uri'
+        ];
+        yield 'private redirect with fragment' => [
+            ['redirect_uris' => ['com.pcsg.ibantest:/oauth#fragment']],
+            'invalid_redirect_uri'
+        ];
         yield 'invalid scope token' => [
             ['scope' => 'valid invalid"scope'],
             'invalid_client_metadata'
@@ -476,12 +512,13 @@ final class DynamicClientRegistrationTest extends OAuthDatabaseTestCase
     private function authorizationRequest(
         string $clientId,
         string $resource,
-        string $challenge
+        string $challenge,
+        string $redirectUri = self::REDIRECT_URI
     ): OAuth2\Request {
         return new OAuth2\Request([
             'response_type' => 'code',
             'client_id' => $clientId,
-            'redirect_uri' => self::REDIRECT_URI,
+            'redirect_uri' => $redirectUri,
             'scope' => self::SCOPE,
             'state' => bin2hex(random_bytes(16)),
             'code_challenge' => $challenge,
