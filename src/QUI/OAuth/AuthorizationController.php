@@ -20,6 +20,27 @@ final class AuthorizationController extends AuthorizeController
             return false;
         }
 
+        $clientId = $this->getClientId();
+        $client = $this->clientStorage->getClientDetails($clientId);
+        $redirectUri = $this->getRedirectUri();
+
+        if (
+            is_string($redirectUri)
+            && ClientConfiguration::isPrivateUseRedirectUri($redirectUri)
+            && (
+                ($client['token_endpoint_auth_method'] ?? null) !== 'none'
+                || !in_array($redirectUri, explode(' ', (string)($client['redirect_uri'] ?? '')), true)
+            )
+        ) {
+            $response->setError(
+                400,
+                'redirect_uri_mismatch',
+                'The app redirect URI is not registered for this client.'
+            );
+
+            return false;
+        }
+
         $codeChallenge = $request->query('code_challenge', $request->request('code_challenge'));
         $codeChallengeMethod = $request->query(
             'code_challenge_method',
@@ -45,8 +66,6 @@ final class AuthorizationController extends AuthorizeController
             );
         }
 
-        $clientId = $this->getClientId();
-        $client = $this->clientStorage->getClientDetails($clientId);
         $allowedResources = ClientConfiguration::decodeResources(
             $client['allowed_resources'] ?? null
         );
@@ -132,6 +151,42 @@ final class AuthorizationController extends AuthorizeController
         $this->resource = $requestedResource;
 
         return true;
+    }
+
+    public function handleAuthorizeRequest(
+        RequestInterface $request,
+        ResponseInterface $response,
+        $is_authorized,
+        $user_id = null
+    ): void {
+        $redirectUri = $request->query('redirect_uri', $request->request('redirect_uri'));
+
+        if (
+            $is_authorized !== true
+            || !is_string($redirectUri)
+            || !ClientConfiguration::isPrivateUseRedirectUri($redirectUri)
+        ) {
+            parent::handleAuthorizeRequest($request, $response, $is_authorized, $user_id);
+            return;
+        }
+
+        if (!$this->validateAuthorizeRequest($request, $response)) {
+            return;
+        }
+
+        $parameters = $this->buildAuthorizeParameters($request, $response, $user_id);
+        [, $responseParameters] = $this->responseTypes['code']->getAuthorizeResponse($parameters, $user_id);
+
+        // The library inserts an authority separator when it rebuilds a successful redirect.
+        $registeredQuery = parse_url($redirectUri, PHP_URL_QUERY);
+        $separator = match ($registeredQuery) {
+            null => '?',
+            '' => '',
+            default => '&'
+        };
+        $callback = $redirectUri . $separator . http_build_query($responseParameters['query'], '', '&');
+
+        $response->setRedirect($this->config['redirect_status_code'], $callback);
     }
 
     /**

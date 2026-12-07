@@ -298,7 +298,7 @@ final class AuthorizationEndpoint
         }
 
         try {
-            [$callback] = ClientConfiguration::validateRedirectUris([$location]);
+            [$callback] = ClientConfiguration::validateRedirectUris([$location], allowPrivateUse: true);
         } catch (\InvalidArgumentException) {
             return RestProvider::fromOAuthResponse($OAuthResponse);
         }
