@@ -11,9 +11,21 @@ final class ClientConfiguration
      * @param array<array-key, mixed> $redirectUris
      * @return array<int, string>
      */
-    public static function validateRedirectUris(array $redirectUris): array
+    public static function validateRedirectUris(array $redirectUris, bool $allowPrivateUse = false): array
     {
-        return self::validateUris($redirectUris, true);
+        return self::validateUris($redirectUris, true, $allowPrivateUse);
+    }
+
+    public static function isPrivateUseRedirectUri(string $uri): bool
+    {
+        // RFC 8252 uses a reverse-domain scheme and an absolute path without an authority.
+        return preg_match(<<<'REGEX'
+            #\A
+            [a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+
+            :/(?!/)(?:[a-z0-9._~!$&'()*+,;=:@/-]|%[0-9a-f]{2})*
+            (?:\?(?:[a-z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-f]{2})*)?
+            \z#ix
+            REGEX, $uri) === 1;
     }
 
     /**
@@ -103,7 +115,7 @@ final class ClientConfiguration
      * @param array<array-key, mixed> $uris
      * @return array<int, string>
      */
-    private static function validateUris(array $uris, bool $allowLoopbackHttp): array
+    private static function validateUris(array $uris, bool $allowLoopbackHttp, bool $allowPrivateUse = false): array
     {
         $validated = [];
 
@@ -113,6 +125,12 @@ final class ClientConfiguration
             }
 
             $uri = trim($uri);
+
+            if ($allowPrivateUse && self::isPrivateUseRedirectUri($uri)) {
+                $validated[] = $uri;
+                continue;
+            }
+
             $parts = parse_url($uri);
 
             if (
