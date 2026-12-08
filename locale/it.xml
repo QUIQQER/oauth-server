@@ -117,6 +117,19 @@
     </groups>
 
     <groups name="quiqqer/oauth-server" datatype="php">
+        <locale name="settings.dynamic_client_retention_days.text">
+<it><![CDATA[Conservazione dei client dinamici (giorni)]]></it>
+        </locale>
+        <locale name="settings.dynamic_client_retention_days.description">
+<it><![CDATA[Età minima in giorni prima di eliminare i client registrati dinamicamente privi di token o codici di autorizzazione validi.]]></it>
+        </locale>
+        <locale name="cron.cleanupDynamicClients.title">
+<it><![CDATA[Eliminare i client OAuth dinamici inutilizzati]]></it>
+        </locale>
+        <locale name="cron.cleanupDynamicClients.description">
+<it><![CDATA[Elimina i client OAuth registrati dinamicamente allo scadere del periodo di conservazione se non dispongono di token o codici di autorizzazione validi.]]></it>
+        </locale>
+
 
         <locale name="exception.frontend.general_error">
 <it><![CDATA[Si è verificato un errore. Riprova o contatta l’assistenza.]]></it>

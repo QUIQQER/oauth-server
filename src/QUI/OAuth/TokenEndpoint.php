@@ -2,8 +2,11 @@
 
 namespace QUI\OAuth;
 
+use Doctrine\DBAL\Connection;
 use OAuth2;
 use Psr\Http\Message\ServerRequestInterface;
+use QUI;
+use QUI\OAuth\Clients\ClientLock;
 use QUI\REST\Response;
 use QUI\REST\Server as RestServer;
 
@@ -14,7 +17,35 @@ final class TokenEndpoint
         $Storage = StorageFactory::create();
         $OAuthRequest = RequestFactory::fromPsr($Request, $Storage);
         $OAuthResponse = new OAuth2\Response();
+        // Use the same credential source as the OAuth library's token controller.
+        $headerClientId = $OAuthRequest->headers('PHP_AUTH_USER');
+        $clientId = $headerClientId !== null && $OAuthRequest->headers('PHP_AUTH_PW') !== null
+            ? $headerClientId
+            : $OAuthRequest->request('client_id');
+        $client = is_string($clientId) && $clientId !== '' ? $Storage->getClientDetails($clientId) : false;
 
+        if (is_string($clientId) && ClientConfiguration::isDynamicRegistration($client['allowed_resources'] ?? null)) {
+            return QUI::getDataBaseConnection()->transactional(function (Connection $Connection) use (
+                $clientId,
+                $OAuthRequest,
+                $OAuthResponse,
+                $Storage
+            ): Response {
+                if (!ClientLock::acquire($Connection, $clientId)) {
+                    $OAuthResponse->setError(400, 'invalid_client', 'The client id supplied is invalid.');
+
+                    return RestProvider::fromOAuthResponse($OAuthResponse);
+                }
+
+                return $this->issueTokens($OAuthRequest, $OAuthResponse, $Storage);
+            });
+        }
+
+        return $this->issueTokens($OAuthRequest, $OAuthResponse, $Storage);
+    }
+
+    private function issueTokens(OAuth2\Request $OAuthRequest, OAuth2\Response $OAuthResponse, Storage $Storage): Response
+    {
         try {
             $resource = $this->resolveResource($OAuthRequest, $Storage);
         } catch (\InvalidArgumentException $Exception) {
