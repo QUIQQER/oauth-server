@@ -2,9 +2,12 @@
 
 namespace QUI\OAuth;
 
+use Doctrine\DBAL\Connection;
 use OAuth2\Controller\AuthorizeController;
 use OAuth2\RequestInterface;
 use OAuth2\ResponseInterface;
+use QUI;
+use QUI\OAuth\Clients\ClientLock;
 use QUI\OAuth\Clients\Handler;
 use QUI\REST\Server as RestServer;
 
@@ -158,6 +161,39 @@ final class AuthorizationController extends AuthorizeController
         ResponseInterface $response,
         $is_authorized,
         $user_id = null
+    ): void {
+        $clientId = $request->query('client_id', $request->request('client_id'));
+
+        if ($is_authorized === true && is_string($clientId)) {
+            $client = $this->clientStorage->getClientDetails($clientId);
+
+            if (ClientConfiguration::isDynamicRegistration($client['allowed_resources'] ?? null)) {
+                QUI::getDataBaseConnection()->transactional(function (Connection $Connection) use (
+                    $clientId,
+                    $request,
+                    $response,
+                    $user_id
+                ): void {
+                    if (!ClientLock::acquire($Connection, $clientId)) {
+                        $response->setError(400, 'invalid_client', 'The client id supplied is invalid.');
+                        return;
+                    }
+
+                    $this->respondToAuthorization($request, $response, true, $user_id);
+                });
+
+                return;
+            }
+        }
+
+        $this->respondToAuthorization($request, $response, $is_authorized, $user_id);
+    }
+
+    private function respondToAuthorization(
+        RequestInterface $request,
+        ResponseInterface $response,
+        mixed $is_authorized,
+        mixed $user_id
     ): void {
         $redirectUri = $request->query('redirect_uri', $request->request('redirect_uri'));
 

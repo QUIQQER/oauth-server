@@ -13,4 +13,18 @@
             <active>1</active>
         </autocreate>
     </cron>
+
+    <cron exec="\QUI\OAuth\Clients\DynamicClientCleanup::run" required="true">
+        <title>
+            <locale group="quiqqer/oauth-server" var="cron.cleanupDynamicClients.title" />
+        </title>
+        <description>
+            <locale group="quiqqer/oauth-server" var="cron.cleanupDynamicClients.description" />
+        </description>
+
+        <autocreate>
+            <interval>30 0 * * *</interval>
+            <active>1</active>
+        </autocreate>
+    </cron>
 </crons>
