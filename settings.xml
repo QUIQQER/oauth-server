@@ -31,6 +31,10 @@
                     <type><![CDATA[boolean]]></type>
                     <defaultvalue>1</defaultvalue>
                 </conf>
+                <conf name="dynamic_client_retention_days">
+                    <type><![CDATA[int]]></type>
+                    <defaultvalue>30</defaultvalue>
+                </conf>
             </section>
         </config>
 
@@ -110,6 +114,15 @@
                             </text>
                             <description>
                                 <locale group="quiqqer/oauth-server" var="settings.dynamic_client_registration.description"/>
+                            </description>
+                        </input>
+
+                        <input conf="general.dynamic_client_retention_days" type="number" min="1">
+                            <text>
+                                <locale group="quiqqer/oauth-server" var="settings.dynamic_client_retention_days.text"/>
+                            </text>
+                            <description>
+                                <locale group="quiqqer/oauth-server" var="settings.dynamic_client_retention_days.description"/>
                             </description>
                         </input>
                     </settings>

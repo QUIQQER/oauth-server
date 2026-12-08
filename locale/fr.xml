@@ -117,6 +117,19 @@
     </groups>
 
     <groups name="quiqqer/oauth-server" datatype="php">
+        <locale name="settings.dynamic_client_retention_days.text">
+<fr><![CDATA[Durée de conservation des clients dynamiques (jours)]]></fr>
+        </locale>
+        <locale name="settings.dynamic_client_retention_days.description">
+<fr><![CDATA[Âge minimal en jours avant la suppression des clients enregistrés dynamiquement qui ne disposent plus de jetons ou de codes d’autorisation valides.]]></fr>
+        </locale>
+        <locale name="cron.cleanupDynamicClients.title">
+<fr><![CDATA[Nettoyer les clients OAuth dynamiques]]></fr>
+        </locale>
+        <locale name="cron.cleanupDynamicClients.description">
+<fr><![CDATA[Supprime les clients OAuth enregistrés dynamiquement lorsque leur durée de conservation est écoulée et qu’ils ne disposent plus de jetons ou de codes d’autorisation valides.]]></fr>
+        </locale>
+
 
         <locale name="exception.frontend.general_error">
 <fr><![CDATA[Une erreur s’est produite. Réessaie ou contacte l’assistance.]]></fr>
