@@ -507,6 +507,7 @@ class ControllerAndSetupTest extends OAuthDatabaseTestCase
             'https://project.example/api/oauth/authorize',
             $metadata['authorization_endpoint']
         );
+        self::assertSame(array_values(QUI::availableLanguages()), $metadata['ui_locales_supported']);
         self::assertArrayNotHasKey('scopes_supported', $metadata);
 
         $CanonicalResponse = EventHandler::getDiscoveryResponse(

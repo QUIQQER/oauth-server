@@ -18,18 +18,18 @@ final class AuthorizationEndpoint
 
     public function handle(ServerRequestInterface $Request): Response
     {
+        $OAuthRequest = RequestFactory::fromPsr($Request);
+        $preferredLanguage = $this->getPreferredLanguage($OAuthRequest);
         $Locale = QUI::getLocale();
         $previousLanguage = $Locale->getCurrent();
-        $projectLanguage = $this->getProjectLanguage();
-        $restoreLanguage = $projectLanguage !== null
-            && $projectLanguage !== $previousLanguage;
+        $language = $preferredLanguage ?? $this->getProjectLanguage() ?? $previousLanguage;
+        $restoreLanguage = $language !== $previousLanguage;
 
         if ($restoreLanguage) {
-            $Locale->setCurrent($projectLanguage);
+            $Locale->setCurrent($language);
         }
 
         try {
-            $OAuthRequest = RequestFactory::fromPsr($Request);
             $OAuthResponse = new OAuth2\Response();
             $OAuthServer = Server::getInstance()->getOAuth2Server();
             $isPost = strtoupper($Request->getMethod()) === 'POST';
@@ -45,12 +45,16 @@ final class AuthorizationEndpoint
             $User = Handler::getSessionUser();
 
             if (!QUI::getUsers()->isAuth($User)) {
-                return $this->renderLoginRequired($Request);
+                $returnUri = $isPost
+                    ? $this->getAuthorizationRetryUri($Request, $OAuthRequest, $preferredLanguage)
+                    : (string)$Request->getUri();
+
+                return $this->renderLoginRequired($Request, $returnUri);
             }
 
             if ($isPost) {
                 if (!$this->consumeConsentToken($OAuthRequest, (string)$User->getUUID())) {
-                    return $this->renderExpiredConsent($Request, $OAuthRequest);
+                    return $this->renderExpiredConsent($Request, $OAuthRequest, $preferredLanguage);
                 }
 
                 $decision = $OAuthRequest->request('decision');
@@ -67,7 +71,8 @@ final class AuthorizationEndpoint
             return $this->renderConsent(
                 $Request,
                 $OAuthRequest,
-                $this->createConsentToken($OAuthRequest, (string)$User->getUUID())
+                $this->createConsentToken($OAuthRequest, (string)$User->getUUID()),
+                $preferredLanguage
             );
         } finally {
             if ($restoreLanguage) {
@@ -76,11 +81,10 @@ final class AuthorizationEndpoint
         }
     }
 
-    private function renderLoginRequired(ServerRequestInterface $Request): Response
+    private function renderLoginRequired(ServerRequestInterface $Request, string $returnUri): Response
     {
         $Locale = QUI::getLocale();
         $project = $this->getProjectIdentity($Request);
-        $returnUri = (string)$Request->getUri();
         $title = $Locale->get('quiqqer/oauth-server', 'oauth.authorize.login.title');
         $body = $this->renderDocumentStart($title . ' – ' . $project['name'], head: $this->renderLoginHeader())
             . '<body class="quiqqer-oauth-authorization">'
@@ -185,7 +189,8 @@ final class AuthorizationEndpoint
     private function renderConsent(
         ServerRequestInterface $Request,
         OAuth2\Request $OAuthRequest,
-        string $consentToken
+        string $consentToken,
+        ?string $preferredLanguage
     ): Response {
         $clientId = (string)$OAuthRequest->query('client_id', $OAuthRequest->request('client_id'));
         $client = StorageFactory::create()->getClientDetails($clientId);
@@ -234,24 +239,7 @@ final class AuthorizationEndpoint
 
         $hiddenFields = '';
 
-        foreach (
-            [
-                'response_type',
-                'client_id',
-                'redirect_uri',
-                'scope',
-                'state',
-                'code_challenge',
-                'code_challenge_method',
-                'resource'
-            ] as $name
-        ) {
-            $value = $OAuthRequest->query($name, $OAuthRequest->request($name));
-
-            if (!is_string($value) || $value === '') {
-                continue;
-            }
-
+        foreach ($this->getAuthorizationParameters($OAuthRequest, $preferredLanguage) as $name => $value) {
             $hiddenFields .= '<input type="hidden" name="' . self::escape($name)
                 . '" value="' . self::escape($value) . '">';
         }
@@ -355,7 +343,8 @@ final class AuthorizationEndpoint
 
     private function renderExpiredConsent(
         ServerRequestInterface $Request,
-        OAuth2\Request $OAuthRequest
+        OAuth2\Request $OAuthRequest,
+        ?string $preferredLanguage
     ): Response {
         $Locale = QUI::getLocale();
         $project = $this->getProjectIdentity($Request);
@@ -363,7 +352,7 @@ final class AuthorizationEndpoint
             'quiqqer/oauth-server',
             'oauth.authorize.expired.title'
         );
-        $retryUri = $this->getAuthorizationRetryUri($Request, $OAuthRequest);
+        $retryUri = $this->getAuthorizationRetryUri($Request, $OAuthRequest, $preferredLanguage);
         $body = $this->renderDocumentStart($title . ' – ' . $project['name'])
             . '<body class="quiqqer-oauth-authorization">'
             . '<main class="quiqqer-oauth-authorization-main">'
@@ -440,8 +429,17 @@ final class AuthorizationEndpoint
 
     private function getAuthorizationRetryUri(
         ServerRequestInterface $Request,
-        OAuth2\Request $OAuthRequest
+        OAuth2\Request $OAuthRequest,
+        ?string $preferredLanguage
     ): string {
+        $query = $this->getAuthorizationParameters($OAuthRequest, $preferredLanguage);
+
+        return $Request->getUri()->getPath() . '?' . http_build_query($query);
+    }
+
+    /** @return array<string, string> */
+    private function getAuthorizationParameters(OAuth2\Request $Request, ?string $preferredLanguage): array
+    {
         $query = [];
 
         foreach (
@@ -456,14 +454,18 @@ final class AuthorizationEndpoint
                 'resource'
             ] as $name
         ) {
-            $value = $OAuthRequest->query($name, $OAuthRequest->request($name));
+            $value = $Request->query($name, $Request->request($name));
 
             if (is_string($value) && $value !== '') {
                 $query[$name] = $value;
             }
         }
 
-        return $Request->getUri()->getPath() . '?' . http_build_query($query);
+        if ($preferredLanguage !== null) {
+            $query['ui_locales'] = $preferredLanguage;
+        }
+
+        return $query;
     }
 
     private function renderLoginScripts(string $returnUri): string
@@ -600,6 +602,37 @@ final class AuthorizationEndpoint
             'name' => $projectName,
             'logo' => $logo
         ];
+    }
+
+    private function getPreferredLanguage(OAuth2\Request $Request): ?string
+    {
+        $preferences = $Request->query('ui_locales', $Request->request('ui_locales'));
+
+        if (!is_string($preferences) || $preferences === '') {
+            return null;
+        }
+
+        $availableLanguages = QUI::availableLanguages();
+        // Match BCP 47 language tags before reducing them to a QUIQQER language code.
+        $languageTagPattern = '/\A(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}|[a-z]{4,8})'
+            . '(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?'
+            . '(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*'
+            . '(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*'
+            . '(?:-x(?:-[a-z0-9]{1,8})+)?\z/i';
+
+        foreach (explode(' ', $preferences) as $tag) {
+            if (preg_match($languageTagPattern, $tag) !== 1) {
+                continue;
+            }
+
+            $language = strtolower(explode('-', $tag, 2)[0]);
+
+            if (in_array($language, $availableLanguages, true)) {
+                return $language;
+            }
+        }
+
+        return null;
     }
 
     private function getProjectLanguage(): ?string
