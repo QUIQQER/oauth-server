@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<events>
-    <event on="onPackageSetup" fire="\QUI\OAuth\EventHandler::onPackageSetup"/>
-    <event on="onRequest" fire="\QUI\OAuth\EventHandler::onRequest" priority="-1"/>
+<quiqqer xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://www.quiqqer.com/docs/schemas/2.x/events.xsd">
+    <events>
+        <event on="onPackageSetup" fire="\QUI\OAuth\EventHandler::onPackageSetup"/>
+        <event on="onRequest" fire="\QUI\OAuth\EventHandler::onRequest" priority="-1"/>
+        <event on="onQuiqqerRestLoadOpenApiSpecification"
+               fire="\QUI\OAuth\EventHandler::onQuiqqerRestLoadOpenApiSpecification"/>
 
-    <event on="onQuiqqerRestLoadOpenApiSpecification" fire="\QUI\OAuth\EventHandler::onQuiqqerRestLoadOpenApiSpecification"/>
-</events>
+        <event listen="QUI\CSRF\Events\FormCsrfValidationEvent"
+               fire="\QUI\OAuth\EventHandler::onFormCsrfValidation"/>
+    </events>
+</quiqqer>

@@ -7,6 +7,7 @@ use OAuth2;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use QUI;
+use QUI\Events\Http\OutputParseEndEvent;
 use QUI\OAuth\Clients\Handler;
 use QUI\OAuth\Consent\Context;
 use QUI\OAuth\Consent\Presentation;
@@ -869,12 +870,27 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         ];
 
         Handler::setSessionUser(QUI::getUsers()->getSystemUser());
-        $getResponse = $RestServer->getSlim()->handle(
-            (new ServerRequest('GET', '/api/oauth/authorize'))->withQueryParams($query)
-        );
+        $formWasParsed = false;
+        $listener = static function (OutputParseEndEvent $Event) use (&$formWasParsed): void {
+            if (str_contains($Event->getContent(), 'class="quiqqer-oauth-authorization-actions"')) {
+                $formWasParsed = true;
+            }
+        };
+        $Events = QUI::getEvents();
+        $Events->addListener(OutputParseEndEvent::class, $listener);
+
+        try {
+            $getResponse = $RestServer->getSlim()->handle(
+                (new ServerRequest('GET', '/api/oauth/authorize'))->withQueryParams($query)
+            );
+        } finally {
+            $Events->removeListener(OutputParseEndEvent::class, $listener);
+        }
+
         $body = (string)$getResponse->getBody();
 
         self::assertSame(200, $getResponse->getStatusCode());
+        self::assertTrue($formWasParsed);
         self::assertStringNotContainsString('<script>alert(1)</script>', $body);
         self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $body);
         self::assertStringContainsString('quiqqer-oauth-authorization-card', $body);
@@ -1099,18 +1115,35 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         self::assertStringContainsString('project_update', $body);
     }
 
-    public function testConsentUsesProjectLanguageAndRestoresPreviousLanguage(): void
+    public static function uiLocalePreferences(): array
     {
+        return [
+            'no preference' => [null, null],
+            'no available language' => ['ja-JP', null],
+            'malformed tags' => ['fr_FR fr--FR fr-0', null],
+            'non-string query value' => [['fr'], null],
+            'first available language' => ['ja-JP FR-fr en', 'fr'],
+            'order is respected' => ['en fr-FR', 'en'],
+            'script and region are reduced to the language' => ['fr-Latn-CA', 'fr'],
+            'malformed first tag is skipped' => ['fr--FR en', 'en']
+        ];
+    }
+
+    #[DataProvider('uiLocalePreferences')]
+    public function testConsentSelectsLanguageAndRestoresPreviousLanguage(
+        string|array|null $preferences,
+        ?string $preferredLanguage
+    ): void {
         $Project = QUI::getRewrite()->getProject();
 
         if (!$Project) {
             self::markTestSkipped('The integration test has no rewrite project.');
         }
 
-        $projectLanguage = $Project->getLang();
+        $expectedLanguage = $preferredLanguage ?? $Project->getLang();
         $Locale = QUI::getLocale();
         $previousLanguage = $Locale->getCurrent();
-        $sessionLanguage = $projectLanguage === 'de' ? 'en' : 'de';
+        $sessionLanguage = $expectedLanguage === 'de' ? 'en' : 'de';
         $capturedLanguage = null;
         $listener = static function () use (&$capturedLanguage): void {
             $capturedLanguage = QUI::getLocale()->getCurrent();
@@ -1129,6 +1162,14 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
             'resource' => $resource
         ];
 
+        if ($preferences !== null) {
+            $query['ui_locales'] = $preferences;
+        }
+
+        $Languages = new \ReflectionProperty(QUI\Translator::class, 'availableLanguages');
+        $previousLanguages = $Languages->getValue();
+        $Languages->setValue(null, ['de', 'en', 'fr']);
+
         Handler::setSessionUser(QUI::getUsers()->getSystemUser());
         $Locale->setCurrent($sessionLanguage);
         QUI::getEvents()->addEvent(
@@ -1144,18 +1185,108 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
                 ))->withQueryParams($query)
             );
 
-            self::assertSame($projectLanguage, $capturedLanguage);
+            self::assertSame(200, $Response->getStatusCode());
+            self::assertSame($expectedLanguage, $capturedLanguage);
             self::assertSame($sessionLanguage, $Locale->getCurrent());
-            self::assertStringContainsString(
-                '<html lang="' . $projectLanguage . '">',
-                (string)$Response->getBody()
-            );
+            $body = (string)$Response->getBody();
+            self::assertStringContainsString('<html lang="' . $expectedLanguage . '">', $body);
+
+            if ($preferredLanguage === null) {
+                self::assertStringNotContainsString('name="ui_locales"', $body);
+            } else {
+                self::assertStringContainsString('name="ui_locales" value="' . $preferredLanguage . '"', $body);
+            }
         } finally {
             QUI::getEvents()->removeEvent(
                 'onQuiqqerOAuthConsentPresentation',
                 $listener
             );
             $Locale->setCurrent($previousLanguage);
+            $Languages->setValue(null, $previousLanguages);
+        }
+    }
+
+    public function testPreferredLanguageSurvivesLoginConsentAndRetry(): void
+    {
+        $RestServer = RestServer::getCurrentInstance();
+        $resource = Metadata::resource($RestServer);
+        $query = [
+            'response_type' => 'code',
+            'client_id' => $this->createAuthorizationClient($resource),
+            'redirect_uri' => self::REDIRECT_URI,
+            'scope' => '/quiqqer_oauth_test',
+            'state' => 'preferred-language-state',
+            'code_challenge' => self::challenge(str_repeat('f', 64)),
+            'code_challenge_method' => 'S256',
+            'resource' => $resource,
+            'ui_locales' => 'fr-FR en'
+        ];
+        $path = '/api/oauth/authorize';
+        $App = $RestServer->getSlim();
+        $Languages = new \ReflectionProperty(QUI\Translator::class, 'availableLanguages');
+        $previousLanguages = $Languages->getValue();
+        $Translations = new \ReflectionProperty(QUI\LocaleRuntimeCache::class, 'languages');
+        $previousTranslations = $Translations->getValue();
+        $Languages->setValue(null, ['en', 'fr']);
+        QUI\LocaleRuntimeCache::set('fr', 'quiqqer/oauth-server', [
+            'oauth.authorize.login.title' => 'Connexion requise',
+            'oauth.authorize.consent.title' => 'Autoriser l’accès',
+            'oauth.authorize.expired.title' => 'Autorisation expirée'
+        ]);
+
+        try {
+            Handler::setSessionUser(QUI::getUsers()->getNobody());
+            $LoginRequest = new ServerRequest('GET', self::TEST_BASE_HOST . $path . '?' . http_build_query($query));
+            $LoginResponse = $App->handle($LoginRequest->withQueryParams($query));
+            self::assertSame(200, $LoginResponse->getStatusCode());
+            $login = (string)$LoginResponse->getBody();
+            self::assertStringContainsString('<html lang="fr">', $login);
+            self::assertStringContainsString('Connexion requise', $login);
+            self::assertStringContainsString('data-language="fr"', $login);
+            self::assertSame(1, preg_match('/data-return-uri="([^"]+)"/', $login, $returnUri));
+            $returnUri = html_entity_decode($returnUri[1]);
+            self::assertSame((string)$LoginRequest->getUri(), $returnUri);
+
+            Handler::setSessionUser(QUI::getUsers()->getSystemUser());
+            $ConsentResponse = $App->handle((new ServerRequest('GET', $returnUri))->withQueryParams($query));
+            self::assertSame(200, $ConsentResponse->getStatusCode());
+            $consent = (string)$ConsentResponse->getBody();
+            self::assertStringContainsString('<html lang="fr">', $consent);
+            self::assertStringContainsString('Autoriser l’accès', $consent);
+            self::assertSame(1, preg_match('/name="ui_locales" value="([^"]+)"/', $consent, $uiLocales));
+            self::assertSame('fr', $uiLocales[1]);
+            self::assertSame(
+                1,
+                preg_match('/name="_oauth_consent_token" value="([a-f0-9]{64})"/', $consent, $token)
+            );
+
+            $post = array_replace($query, [
+                'ui_locales' => $uiLocales[1],
+                '_oauth_consent_token' => $token[1],
+                'decision' => 'deny'
+            ]);
+            $ConsentPost = (new ServerRequest('POST', $path))->withParsedBody($post);
+            $ResultResponse = $App->handle($ConsentPost);
+            self::assertSame(200, $ResultResponse->getStatusCode());
+            self::assertStringContainsString('<html lang="fr">', (string)$ResultResponse->getBody());
+            self::assertStringContainsString('error=access_denied', (string)$ResultResponse->getBody());
+
+            $ExpiredResponse = $App->handle($ConsentPost);
+            self::assertSame(400, $ExpiredResponse->getStatusCode());
+            $expired = (string)$ExpiredResponse->getBody();
+            self::assertStringContainsString('<html lang="fr">', $expired);
+            self::assertStringContainsString('Autorisation expirée', $expired);
+            self::assertStringContainsString('ui_locales=fr', $expired);
+
+            Handler::setSessionUser(QUI::getUsers()->getNobody());
+            $ReloginResponse = $App->handle($ConsentPost);
+            self::assertSame(200, $ReloginResponse->getStatusCode());
+            $relogin = (string)$ReloginResponse->getBody();
+            self::assertStringContainsString('data-language="fr"', $relogin);
+            self::assertStringContainsString('ui_locales=fr', $relogin);
+        } finally {
+            $Languages->setValue(null, $previousLanguages);
+            $Translations->setValue(null, $previousTranslations);
         }
     }
 
