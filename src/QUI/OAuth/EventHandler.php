@@ -8,7 +8,9 @@ namespace QUI\OAuth;
 
 use QUI;
 use QUI\Cron\Manager as CronManager;
+use QUI\CSRF\Events\FormCsrfValidationEvent;
 use QUI\REST\Server as RestServer;
+use QUI\REST\Settings as RestSettings;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -21,6 +23,37 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EventHandler
 {
+    public static function onFormCsrfValidation(FormCsrfValidationEvent $Event): void
+    {
+        if (
+            $Event->method !== 'POST'
+            || (!str_ends_with($Event->path, '/oauth/register') && !str_ends_with($Event->path, '/oauth/token'))
+        ) {
+            return;
+        }
+
+        try {
+            $Config = RestSettings::getConfig();
+        } catch (QUI\Exception $Exception) {
+            QUI\System\Log::writeException($Exception);
+            return;
+        }
+
+        $basePath = $Config->getValue('general', 'basePath');
+        $oauthPath = rtrim('/' . (is_string($basePath) ? trim($basePath, '/') : ''), '/') . '/oauth/';
+
+        if (!in_array($Event->path, [$oauthPath . 'register', $oauthPath . 'token'], true)) {
+            return;
+        }
+
+        $baseHost = $Config->getValue('general', 'baseHost');
+        $host = is_string($baseHost) ? rtrim(str_replace(['http://', 'https://'], '', $baseHost), '/') : '';
+
+        if ($host === '' || QUI::getRequest()->getHost() === $host) {
+            $Event->exempt();
+        }
+    }
+
     /**
      * @param QUI\Package\Package $Package
      */

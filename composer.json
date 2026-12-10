@@ -30,11 +30,14 @@
         "doctrine/dbal": "^4.4",
         "guzzlehttp/psr7": "^2 || ^3",
         "psr/http-message": "^1|^2",
-        "quiqqer/core": "^2.45.0",
+        "quiqqer/core": "^2.46",
         "quiqqer/rest": "^3.1",
         "ramsey/uuid": "^4",
         "slim/slim": "^4",
         "symfony/http-foundation": "^7.4 || ^8.0"
+    },
+    "conflict": {
+        "quiqqer/csrf": "<1.3.0"
     },
     "provide": {
         "quiqqer/rest-authentication-implementation": "^1"
@@ -63,7 +66,7 @@
         "dev:lint:phpstan": "./tools/phpstan",
         "dev:lint:style": "./tools/phpcs",
         "dev:lint:style:fix": "./tools/phpcbf",
-        "dev:lint:dependencies": "./tools/composer-require-checker check composer.json",
+        "dev:lint:dependencies": "./tools/composer-require-checker check --config-file=tests/composer-require-checker.json composer.json",
         "dev:init": [
             "@dev:init:check-requirements",
             "@dev:init:tools",

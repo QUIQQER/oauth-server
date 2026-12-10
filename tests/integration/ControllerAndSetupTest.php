@@ -475,7 +475,7 @@ class ControllerAndSetupTest extends OAuthDatabaseTestCase
         self::assertInstanceOf(\SimpleXMLElement::class, $Events);
         $eventNames = [];
 
-        foreach ($Events->event as $Event) {
+        foreach ($Events->events->event as $Event) {
             $eventNames[(string)$Event['fire']] = (string)$Event['on'];
         }
 
@@ -507,6 +507,7 @@ class ControllerAndSetupTest extends OAuthDatabaseTestCase
             'https://project.example/api/oauth/authorize',
             $metadata['authorization_endpoint']
         );
+        self::assertSame(array_values(QUI::availableLanguages()), $metadata['ui_locales_supported']);
         self::assertArrayNotHasKey('scopes_supported', $metadata);
 
         $CanonicalResponse = EventHandler::getDiscoveryResponse(

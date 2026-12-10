@@ -23,6 +23,7 @@ final class Metadata
             'revocation_endpoint' => $baseUrl . 'oauth/revoke',
             'response_types_supported' => ['code'],
             'response_modes_supported' => ['query'],
+            'ui_locales_supported' => array_values(QUI::availableLanguages()),
             'grant_types_supported' => [
                 'authorization_code',
                 'refresh_token',
