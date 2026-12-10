@@ -7,6 +7,7 @@ use OAuth2;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use QUI;
+use QUI\Events\Http\OutputParseEndEvent;
 use QUI\OAuth\Clients\Handler;
 use QUI\OAuth\Consent\Context;
 use QUI\OAuth\Consent\Presentation;
@@ -869,12 +870,27 @@ class AuthorizationFlowTest extends OAuthDatabaseTestCase
         ];
 
         Handler::setSessionUser(QUI::getUsers()->getSystemUser());
-        $getResponse = $RestServer->getSlim()->handle(
-            (new ServerRequest('GET', '/api/oauth/authorize'))->withQueryParams($query)
-        );
+        $formWasParsed = false;
+        $listener = static function (OutputParseEndEvent $Event) use (&$formWasParsed): void {
+            if (str_contains($Event->getContent(), 'class="quiqqer-oauth-authorization-actions"')) {
+                $formWasParsed = true;
+            }
+        };
+        $Events = QUI::getEvents();
+        $Events->addListener(OutputParseEndEvent::class, $listener);
+
+        try {
+            $getResponse = $RestServer->getSlim()->handle(
+                (new ServerRequest('GET', '/api/oauth/authorize'))->withQueryParams($query)
+            );
+        } finally {
+            $Events->removeListener(OutputParseEndEvent::class, $listener);
+        }
+
         $body = (string)$getResponse->getBody();
 
         self::assertSame(200, $getResponse->getStatusCode());
+        self::assertTrue($formWasParsed);
         self::assertStringNotContainsString('<script>alert(1)</script>', $body);
         self::assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $body);
         self::assertStringContainsString('quiqqer-oauth-authorization-card', $body);

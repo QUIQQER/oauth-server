@@ -256,6 +256,19 @@ final class AuthorizationEndpoint
                 . '" value="' . self::escape($value) . '">';
         }
 
+        $form = '<form class="quiqqer-oauth-authorization-actions" method="post" action="'
+            . self::escape($Request->getUri()->getPath()) . '">'
+            . $hiddenFields
+            . '<input type="hidden" name="_oauth_consent_token" value="' . self::escape($consentToken) . '">'
+            . '<button class="quiqqer-oauth-authorization-button quiqqer-oauth-authorization-button--secondary" '
+            . 'type="submit" name="decision" value="deny">'
+            . self::escape($Locale->get('quiqqer/oauth-server', 'oauth.authorize.consent.deny'))
+            . '</button>'
+            . '<button class="quiqqer-oauth-authorization-button quiqqer-oauth-authorization-button--primary" '
+            . 'type="submit" name="decision" value="approve">'
+            . self::escape($Locale->get('quiqqer/oauth-server', 'oauth.authorize.consent.approve'))
+            . '</button></form>';
+
         $body = $this->renderDocumentStart(
             $Presentation->getTitle() . ' – ' . $project['name']
         )
@@ -273,18 +286,8 @@ final class AuthorizationEndpoint
             . '</p><div class="quiqqer-oauth-authorization-permissionList">'
             . $this->renderConsentSections($Presentation)
             . '</div>'
-            . '<form class="quiqqer-oauth-authorization-actions" method="post" action="'
-            . self::escape($Request->getUri()->getPath()) . '">'
-            . $hiddenFields
-            . '<input type="hidden" name="_oauth_consent_token" value="' . self::escape($consentToken) . '">'
-            . '<button class="quiqqer-oauth-authorization-button quiqqer-oauth-authorization-button--secondary" '
-            . 'type="submit" name="decision" value="deny">'
-            . self::escape($Locale->get('quiqqer/oauth-server', 'oauth.authorize.consent.deny'))
-            . '</button>'
-            . '<button class="quiqqer-oauth-authorization-button quiqqer-oauth-authorization-button--primary" '
-            . 'type="submit" name="decision" value="approve">'
-            . self::escape($Locale->get('quiqqer/oauth-server', 'oauth.authorize.consent.approve'))
-            . '</button></form></section></article></main></body></html>';
+            . (new QUI\Output())->parse($form)
+            . '</section></article></main></body></html>';
 
         return $this->htmlResponse(200, $body);
     }

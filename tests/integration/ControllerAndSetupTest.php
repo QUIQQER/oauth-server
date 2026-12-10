@@ -475,7 +475,7 @@ class ControllerAndSetupTest extends OAuthDatabaseTestCase
         self::assertInstanceOf(\SimpleXMLElement::class, $Events);
         $eventNames = [];
 
-        foreach ($Events->event as $Event) {
+        foreach ($Events->events->event as $Event) {
             $eventNames[(string)$Event['fire']] = (string)$Event['on'];
         }
 

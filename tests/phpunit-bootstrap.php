@@ -18,4 +18,8 @@ if (!class_exists(QUI\FrontendUsers\Controls\Profile\AbstractProfileControl::cla
     require_once __DIR__ . '/phpstan-shims/AbstractProfileControl.php';
 }
 
+if (!class_exists(QUI\CSRF\Events\FormCsrfValidationEvent::class)) {
+    require_once __DIR__ . '/phpstan-shims/FormCsrfValidationEvent.php';
+}
+
 require_once __DIR__ . '/Support/OAuthDatabaseTestCase.php';
